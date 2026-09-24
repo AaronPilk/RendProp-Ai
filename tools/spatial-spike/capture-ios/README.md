@@ -201,6 +201,13 @@ Each sidecar stores `image` relative to the capture root, `session_id`,
 `raw_feature_points` (`id` decimal string, `position` world XYZ), exposure duration
 in seconds, exposure offset in EV, and world mapping status. Only `.normal`
 tracking frames are admitted; raw feature-point absence is an empty array.
+Frames also carry additive `angular_speed_deg_s` and `predicted_smear_px`
+(pose-based rotational smear `fx * radians(omega * exposure)`, measured against
+the previous normally tracked ARFrame; absent on the first frame). A frame
+predicted to smear 4 px or more is skipped, not counted toward the 400-photo
+limit, and tallied in the manifest's `skipped_motion_blur_frames`; 3 px or more
+shows "Slow down", or "More light" when the camera meters at 1/60 s or longer.
+Thresholds are recorded in `motion_blur_thresholds`.
 UInt64 point IDs are strings to avoid JavaScript number precision loss.
 
 The JPEG contains the native sensor raster of `ARFrame.capturedImage`. It is

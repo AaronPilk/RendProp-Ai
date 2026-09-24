@@ -71,6 +71,10 @@ struct FrameRecord: Codable {
     let exposure_duration_seconds: Double
     let exposure_offset_ev: Double
     let world_mapping_status: String
+    // Additive live motion-blur telemetry (nil for captures made before it existed).
+    // The adapter ignores unknown sidecar keys; capture_blur.py recomputes both.
+    var angular_speed_deg_s: Double? = nil
+    var predicted_smear_px: Double? = nil
 
     func validate(expectedSession: String) throws {
         func require(_ value: Bool, _ message: String) throws {
@@ -102,6 +106,9 @@ struct FrameRecord: Codable {
         try require(intrinsics[0][0] > 0 && intrinsics[1][1] > 0 && intrinsics[2] == [0, 0, 1], "Invalid calibration matrix.")
         try CaptureRasterLimits.validate(image_resolution)
         try require(exposure_duration_seconds.isFinite && exposure_offset_ev.isFinite, "Invalid exposure.")
+        for telemetry in [angular_speed_deg_s, predicted_smear_px] {
+            if let telemetry { try require(telemetry.isFinite && telemetry >= 0, "Invalid motion-blur telemetry.") }
+        }
         try require(raw_feature_points.count <= 50_000, "More than 50,000 feature points in one frame; capture stopped without truncation.")
         for point in raw_feature_points {
             try require(UInt64(point.id) != nil && point.position.count == 3 && point.position.allSatisfy(\.isFinite), "Invalid ARKit feature point.")
@@ -151,6 +158,9 @@ struct CaptureManifest: Codable {
     var low_texture_frames: Int? = nil
     var quality_policy: String? = nil
     var quality_thresholds: [String: Double]? = nil
+    // Frames refused by the pose-based motion-blur guard; never counted toward 400.
+    var skipped_motion_blur_frames: Int? = nil
+    var motion_blur_thresholds: [String: Double]? = nil
     var image_bytes: Int64 = 0
 
     init(sessionID: String, deviceModel: String, operatingSystem: String) {
