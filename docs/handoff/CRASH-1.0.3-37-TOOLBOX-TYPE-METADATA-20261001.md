@@ -32,12 +32,24 @@ The only app frames in the whole trace:
 
 ## Cause
 
+> **CORRECTED 2026-10-02.** Two claims in the first version of this doc were
+> wrong and would have misdirected the fix. Both are fixed below; see
+> "Corrections" at the end for what changed and why it matters.
+
 `FlythroughDetailView.toolboxSection` builds a `LazyVGrid` containing, in ONE
 `@ViewBuilder`:
 
 - **7** direct children (`NavigationLink` / `Button`)
-- **3** `if`/`else` branches
+- **0** `if`/`else` branches — the `?:` on lines 882/889/898/906/913/919 are
+  ternaries in *function arguments*, producing `String`/`Bool`. They add no
+  generic nesting at all.
 - **18** modifiers on those children (`.buttonStyle`, `.disabled`, `.accessibilityIdentifier`)
+
+**Size is not what crashed it — composed depth is.** `toolboxSection` measures
+type-nesting depth **14** on its own, which is survivable. It crashed because it
+is instantiated at the bottom of `FlythroughDetailView.body`, which measures
+depth **73**. The crash log showing recursion through frame ~60 matches that
+sum, not the subtree.
 
 Every sibling nests another `TupleView<…>`; every modifier wraps another
 `ModifiedContent<…>`; every conditional adds a `_ConditionalContent<…>`. Nobody
@@ -148,6 +160,42 @@ instantiated for the first time on a device.
 `claude/call-fixes-20260917` commit `0071443` changes `performEdit` in the same
 file (AI edits supersede their source photo). Different function, same file —
 expect a merge, and do not let one branch's copy clobber the other's.
+
+## Corrections to the first version of this doc
+
+**1. "3 if/else branches" was wrong — there are zero.** They are ternaries in
+function arguments. Chasing conditional counts ranks the wrong files: it makes
+`SettingsView` (20 real conditionals) look worse than `FlythroughDetailView.body`
+(7), when the latter is nearly twice as deep.
+
+**2. The ten-child `ViewBuilder` limit no longer binds, and the comment at
+`FlythroughDetailView.swift:4843` that steers by it is now misleading.** The iOS
+16 SDK adopted `buildPartialBlock` (SE-0348), which accumulates **left-nested and
+pairwise**:
+
+```
+TupleView<(TupleView<(TupleView<(A,B)>, C)>, D)> …
+```
+
+So **every sibling past the first adds a nesting layer**, and >10 children now
+compile fine — `SettingsView.swift:115` ships a 15-child `Form`. Any fix that
+stops at "get under 10 children" leaves the crash class intact.
+
+**3. Extracting to another `some View` computed property does NOT help.**
+`studioCore` was split exactly that way (see its own comment at :3666, which
+records a previous *compile-time* failure of this same class) and still measures
+depth 26. Only a **named struct** or **`AnyView`** creates a metadata boundary.
+
+## The next one to crash, if you fix only `toolboxSection`
+
+`FlythroughDetailView.shareSection` (:536) has **15 direct siblings** — more than
+double `toolboxSection`'s 7 — and sits at position 2 of 13 in the same body,
+so it is instantiated *earlier* and nested *deeper* in the left-nested chain.
+Fix both, or this moves rather than closes.
+
+Highest-severity site in the app is not in this file: **`HomeDashboardView.body`
+(`RendpropApp.swift:2787`, depth 49)** is the only deep body instantiated on the
+**launch path**, before the user can act.
 
 ## Evidence
 
