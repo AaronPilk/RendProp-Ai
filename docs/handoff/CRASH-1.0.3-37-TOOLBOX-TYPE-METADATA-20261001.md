@@ -168,18 +168,20 @@ function arguments. Chasing conditional counts ranks the wrong files: it makes
 `SettingsView` (20 real conditionals) look worse than `FlythroughDetailView.body`
 (7), when the latter is nearly twice as deep.
 
-**2. The ten-child `ViewBuilder` limit no longer binds, and the comment at
-`FlythroughDetailView.swift:4843` that steers by it is now misleading.** The iOS
-16 SDK adopted `buildPartialBlock` (SE-0348), which accumulates **left-nested and
-pairwise**:
+**2. The ten-child `ViewBuilder` limit no longer binds** — >10 children compile
+fine (`SettingsView.swift:115` ships a 15-child `Form`).
 
-```
-TupleView<(TupleView<(TupleView<(A,B)>, C)>, D)> …
-```
-
-So **every sibling past the first adds a nesting layer**, and >10 children now
-compile fine — `SettingsView.swift:115` ships a 15-child `Form`. Any fix that
-stops at "get under 10 children" leaves the crash class intact.
+> **RE-CORRECTED 2026-10-03.** The 10-02 version of this doc explained that with
+> `buildPartialBlock` left-nesting ("every sibling adds a layer"). **That was
+> wrong for this toolchain**, and Codex's follow-up caught it. The crash log's
+> `AppStoreTools: 27A261` is the iOS 26 SDK, whose `ViewBuilder` uses
+> variadic-generic `buildBlock<each Content>` and produces a **flat**
+> `TupleView<(A, B, …, O)>` — one level, however many siblings. Sibling count
+> lengthens the mangled name; it does **not** deepen the recursion. The depth
+> that overflows the stack comes from `ModifiedContent` chains,
+> `_ConditionalContent`, and view *composition* (a deep body hosting a deep
+> subtree). The named-struct fix is still the right one, for the composition
+> reason, not the sibling-count reason.
 
 **3. Extracting to another `some View` computed property does NOT help.**
 `studioCore` was split exactly that way (see its own comment at :3666, which
